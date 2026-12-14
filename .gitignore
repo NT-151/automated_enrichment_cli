@@ -1,0 +1,7 @@
+.venv/
+.env
+output/
+__pycache__/
+.cache/
+.cli_workdir
+.DS_Store

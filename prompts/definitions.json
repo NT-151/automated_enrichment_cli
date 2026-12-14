@@ -1,0 +1,88 @@
+{
+  "asset_classes": {
+    "Private Credit": {
+      "strategies": "private debt, direct lending, asset-based finance, mezzanine, unitranche, venture debt, distressed debt and special situations"
+    },
+    "Private Equity": {
+      "strategies": "buyout, growth equity, venture capital, secondaries, co-investments, GP stakes, continuation vehicles and fund-of-funds"
+    },
+    "Real Estate": {
+      "strategies": "core, core-plus, value-add, opportunistic, real estate debt, development, REIT and open-ended real estate funds"
+    },
+    "Infrastructure": {
+      "strategies": "core and core-plus infrastructure, energy transition and renewables, digital infrastructure, transport, utilities, social infrastructure and infrastructure debt"
+    }
+  },
+  "provider_types": {
+    "Audit, Tax & Accounting": {
+      "short": "Audit",
+      "definition": "**Audit** includes independent audits of fund and portfolio company financial statements, including testing how investment valuations are measured and reported. **Tax** includes fund and transaction tax structuring, tax due diligence, and tax compliance, filings, and reporting for funds and investors. **Accounting** includes financial statement preparation, advice on accounting standards and complex transactions, and financial due diligence covering earnings, working capital, and debt.",
+      "service_lines": "Fund Audit | Portfolio Company Audit | Valuation Testing | Fund Tax Structuring | Transaction Tax Structuring | Tax Due Diligence | Tax Compliance & Reporting | Investor Tax Reporting | Financial Statement Preparation | Technical Accounting Advisory | Financial Due Diligence | Quality of Earnings"
+    },
+    "Banking & Fund Finance": {
+      "short": "Banking",
+      "definition": "**Banking & Fund Finance** includes lending to funds, managers and investors, such as subscription credit facilities, NAV facilities, GP and management company financing, hybrid facilities and back-leverage, together with fund banking services such as operating accounts, cash management and depositary or custody banking.",
+      "service_lines": "Subscription Credit Facilities | NAV Finance | Hybrid Facilities | GP & Management Company Financing | Back-Leverage | Asset-Based Lending | Leveraged Finance | Fund Banking & Cash Management | Custody | Depositary Services | Letters of Credit"
+    },
+    "Consulting & Advisory": {
+      "short": "Consulting",
+      "definition": "**Consulting & Advisory** includes strategy, operational and commercial advisory to funds, managers, investors and portfolio companies, including commercial and operational due diligence, value creation, portfolio valuation, investment consulting and gatekeeping for LPs, operational due diligence and ESG advisory.",
+      "service_lines": "Commercial Due Diligence | Operational Due Diligence | Value Creation | Portfolio Valuation | Fair Value Advisory | Investment Consulting | Manager Selection | ESG Advisory | Restructuring Advisory | Operating Model Advisory"
+    },
+    "Credit Ratings": {
+      "short": "Credit Ratings",
+      "definition": "**Credit Ratings** includes credit ratings and private letter ratings of funds, fund notes, rated feeders, collateralised fund obligations, NAV and subscription facilities, private credit loans and portfolio companies, together with related credit research and estimates.",
+      "service_lines": "Private Letter Ratings | Fund Ratings | Rated Note Feeders | Collateralised Fund Obligation Ratings | Credit Estimates | Private Credit Ratings | Infrastructure Ratings | Structured Finance Ratings | Credit Research"
+    },
+    "Data & Research": {
+      "short": "Data",
+      "definition": "**Data & Research** includes providers of private markets data, benchmarks, performance analytics, fund and investor databases, deal and pricing data, and independent industry research used by GPs and LPs.",
+      "service_lines": "Fund Performance Benchmarks | Fund & Manager Databases | LP & Investor Databases | Deal & Transaction Data | Pricing & Valuation Data | Market Research | ESG Data | Portfolio Analytics"
+    },
+    "Fund Administration": {
+      "short": "Fund Admin",
+      "definition": "**Fund Administration** includes fund accounting, NAV calculation, investor services and capital call and distribution processing, investor reporting, transfer agency, AML/KYC, loan administration and agency, regulatory reporting, and depositary-lite or management company services.",
+      "service_lines": "Fund Accounting | NAV Calculation | Investor Services | Capital Call & Distribution Processing | Investor Reporting | Transfer Agency | AML/KYC | Loan Administration | Loan Agency | Regulatory Reporting | Depositary-Lite | Corporate Secretarial | ManCo / AIFM Services"
+    },
+    "Investment Banking & M&A": {
+      "short": "Investment Banking",
+      "definition": "**Investment Banking & M&A** includes buy-side and sell-side M&A advisory for funds and portfolio companies, debt advisory and capital markets, secondaries and GP-led transaction advisory, restructuring advisory and fairness opinions.",
+      "service_lines": "Sell-Side M&A Advisory | Buy-Side M&A Advisory | Debt Advisory | Capital Markets | Secondary Transactions Advisory | GP-Led Continuation Vehicles | Restructuring Advisory | Fairness Opinions | Equity Capital Markets"
+    },
+    "IT, Cyber & Compliance": {
+      "short": "IT Cyber Compliance",
+      "definition": "**IT, Cyber & Compliance** includes managed IT and cloud services, cybersecurity assessments and monitoring, and regulatory compliance services for fund managers, such as outsourced CCO and compliance programmes, regulatory registrations and filings, and compliance monitoring and training.",
+      "service_lines": "Managed IT Services | Cloud Infrastructure | Cybersecurity Assessments | Security Monitoring | Outsourced CCO | Compliance Programme Design | Regulatory Registrations & Filings | Compliance Monitoring & Testing | Compliance Training | Cyber Due Diligence"
+    },
+    "Legal": {
+      "short": "Legal",
+      "definition": "**Legal** includes legal advice to funds, managers, investors and portfolio companies on fund formation and structuring, fundraising, regulatory matters, transactions, financing, tax, disputes and investor-side representation.",
+      "service_lines": "Fund Formation & Structuring | Fundraising Legal Advisory | Investment Fund Regulatory Compliance | M&A Legal Advisory | Transaction Structuring | Buyout & Acquisition Advisory | Secondary Transactions | GP-Led Continuation Vehicles | Co-Investment Structuring | LP Representation | Fund Finance Legal Advisory | NAV Finance | Subscription Credit Facilities | Leveraged Finance | Debt Restructuring | Tax Structuring & Advisory | Cross-Border Tax Advisory | Portfolio Company Legal Advisory | Dispute Resolution"
+    },
+    "Marketing & IR": {
+      "short": "Marketing IR",
+      "definition": "**Marketing & IR** includes investor relations, fundraising materials and pitch books, brand and website, content and thought leadership, public relations and communications, and investor-reporting design for fund managers.",
+      "service_lines": "Investor Relations | Fundraising Materials | Pitch Book Design | Brand & Website | Content & Thought Leadership | Public Relations | Crisis Communications | Investor Reporting Design | Digital Marketing | Event Management"
+    },
+    "Placement & Capital Raising": {
+      "short": "Placement",
+      "definition": "**Placement & Capital Raising** includes placement agents and capital-raising advisors that market funds, co-investments and secondaries to LPs, provide fundraising strategy and investor introductions, and act as distributors or third-party marketers.",
+      "service_lines": "Primary Fund Placement | Co-Investment Placement | GP-Led Secondary Placement | Fundraising Strategy | Investor Introductions | Third-Party Marketing | Capital Raising Advisory | Distribution"
+    },
+    "Talent & Executive Search": {
+      "short": "Talent",
+      "definition": "**Talent & Executive Search** includes executive search, recruitment and leadership advisory for fund managers, investors and their portfolio companies, including investment professional, C-suite, board and operating partner placement, and compensation advisory.",
+      "service_lines": "Investment Professional Recruitment | Portfolio Company Executive Search | Board Search | Operating Partner Search | Leadership Assessment | Compensation Advisory | Interim Management | Talent Advisory"
+    },
+    "Technology & Software": {
+      "short": "Technology",
+      "definition": "**Technology & Software** includes software and platforms used by fund managers and investors, such as portfolio monitoring, fund accounting and investor portals, CRM and deal-flow management, loan management, data rooms, and LP portfolio analytics.",
+      "service_lines": "Portfolio Monitoring | Fund Accounting Software | Investor Portal | CRM & Deal Flow Management | Loan Management Software | Virtual Data Rooms | LP Portfolio Analytics | Fundraising Software | ESG Reporting Software | Document Management"
+    },
+    "Treasury, FX & Payments": {
+      "short": "Treasury",
+      "definition": "**Treasury, FX & Payments** includes treasury management, foreign-exchange execution and hedging, interest-rate hedging, cash and liquidity management, and payment and capital call and distribution processing for funds, managers and investors.",
+      "service_lines": "FX Hedging | FX Execution | Interest Rate Hedging | Treasury Management | Cash & Liquidity Management | Payments | Capital Call & Distribution Payments | Hedging Advisory | Multi-Currency Accounts"
+    }
+  }
+}
