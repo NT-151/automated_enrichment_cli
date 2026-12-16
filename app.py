@@ -40,12 +40,95 @@ def profile() -> dict:
     return PROFILES.get(os.getenv("COST_PROFILE") or DEFAULT_PROFILE, PROFILES[DEFAULT_PROFILE])
 
 
+EFFORT_VARS = {m: f"EFFORT_{m.upper()}" for m in MODELS}
+EFFORT_KEY = {"Claude": "effort", "Chat": "reasoning", "Gemini": "effort"}
+EFFORT_OPTIONS = {"Claude": ["low", "medium", "high", "xhigh", "max"], "Chat": ["low", "medium", "high", "xhigh"]}
+DEFAULT_EFFORT = "(model default)"
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def gemini_families() -> dict[str, list[str]]:
+    """Antigravity's Gemini models as {family: its effort levels}, from `agy models` (cached for an hour)."""
+    return llm.gemini_families(llm.agy_models())
+
+
+def gemini_choice() -> tuple[str, str | None]:
+    """(family, level) for the Gemini slot: the preset's, then the sidebar's choices on top. Antigravity sets the
+    effort through the model name (gemini-4-neon-high), so a level the family lacks falls back to its nearest one."""
+    fam, lvl = llm.split_level(profile()["Gemini"]["model"])
+    if os.getenv(MODEL_VARS["Gemini"]):
+        f2, l2 = llm.split_level(os.getenv(MODEL_VARS["Gemini"]))
+        fam, lvl = f2, l2 or lvl
+    if os.getenv(EFFORT_VARS["Gemini"]) and os.getenv(EFFORT_VARS["Gemini"]) != DEFAULT_EFFORT:
+        lvl = os.getenv(EFFORT_VARS["Gemini"])
+    levels = gemini_families().get(fam)
+    if levels is not None:
+        if not levels:
+            lvl = None
+        elif lvl not in levels:
+            want = llm.AGY_LEVELS.index(lvl) if lvl in llm.AGY_LEVELS else 1
+            lvl = min(levels, key=lambda x: abs(llm.AGY_LEVELS.index(x) - want))
+    return fam, lvl
+
+
 def cfg(m: str) -> dict:
-    """Provider settings from the cost profile; a model typed in Settings overrides the profile's."""
+    """Provider settings from the preset profile, with the model and effort chosen in the sidebar on top."""
     c = dict(profile()[m])
+    if m == "Gemini":
+        fam, lvl = gemini_choice()
+        c["model"] = f"{fam}-{lvl}" if lvl else fam
+        c.pop("effort", None)
+        return c
     if os.getenv(MODEL_VARS[m]):
         c["model"] = os.getenv(MODEL_VARS[m])
+    eff = os.getenv(EFFORT_VARS[m])
+    if eff == DEFAULT_EFFORT:
+        c.pop(EFFORT_KEY[m], None)
+    elif eff:
+        c[EFFORT_KEY[m]] = eff
     return c
+
+
+def effort_of(m: str) -> str:
+    return (gemini_choice()[1] if m == "Gemini" else cfg(m).get(EFFORT_KEY[m])) or DEFAULT_EFFORT
+
+
+def model_options(m: str) -> list[str]:
+    """Models offered in the sidebar: the presets' models, the known names, then the current one.
+    Gemini lists Antigravity's model families; the level is picked in the Effort box."""
+    if m == "Gemini":
+        return list(dict.fromkeys(list(gemini_families()) + [gemini_choice()[0]]))
+    names = [p[m]["model"] for p in PROFILES.values()] + llm.list_models(m) + [cfg(m)["model"]]
+    return list(dict.fromkeys(n for n in names if n and not n.startswith("(")))
+
+
+def effort_options(m: str) -> list[str]:
+    if m == "Gemini":
+        return gemini_families().get(gemini_choice()[0]) or [DEFAULT_EFFORT]
+    return [DEFAULT_EFFORT] + EFFORT_OPTIONS[m]
+
+
+def apply_preset():
+    """Choosing a preset resets every model's model and effort to the preset's."""
+    save_env("COST_PROFILE", st.session_state["sb-prof"])
+    for m in MODELS:
+        save_env(MODEL_VARS[m], "")
+        save_env(EFFORT_VARS[m], "")
+    for k in [k for k in st.session_state if str(k).startswith(("sb-model-", "sb-eff-"))]:
+        st.session_state.pop(k, None)
+
+
+def set_model(m: str):
+    v = (st.session_state[f"sb-model-{m}"] or "").strip()
+    preset = llm.split_level(profile()[m]["model"])[0] if m == "Gemini" else profile()[m]["model"]
+    save_env(MODEL_VARS[m], "" if v == preset else v)
+
+
+def set_effort(m: str, key: str):
+    v = st.session_state[key]
+    preset = (llm.split_level(profile()[m]["model"])[1] if m == "Gemini" else profile()[m].get(EFFORT_KEY[m])) \
+        or DEFAULT_EFFORT
+    save_env(EFFORT_VARS[m], "" if v == preset else v)
 
 
 @st.cache_data(ttl=60)
@@ -112,12 +195,29 @@ with st.sidebar:
     st.header("⚡ Usage profile")
     names_p = list(PROFILES)
     cur = os.getenv("COST_PROFILE") or DEFAULT_PROFILE
-    prof = st.selectbox("Models and effort", names_p, names_p.index(cur) if cur in names_p else 0,
-                        help="Economy = lightest models, so your plan's usage limits last longest. "
-                             "Best quality = flagship models. Details in ⚙ Settings.")
-    if prof != os.getenv("COST_PROFILE"):
-        save_env("COST_PROFILE", prof)
-    st.caption(" · ".join(f"{MODEL_LABEL[m]}: `{cfg(m)['model'] or 'tool default'}`" for m in active))
+    st.selectbox("Preset", names_p, names_p.index(cur) if cur in names_p else 0, key="sb-prof", on_change=apply_preset,
+                 help="Economy = lightest models, so your plan's usage limits last longest. Best quality = flagship models. "
+                      "Picking a preset resets the model and effort below; then change any of them per model.")
+    for m in active:
+        c = cfg(m)
+        opts = model_options(m)
+        cur_model = gemini_choice()[0] if m == "Gemini" else c["model"]
+        effs = effort_options(m)
+        cur_eff = effort_of(m)
+        if cur_eff not in effs:
+            effs.append(cur_eff)
+        eff_key = f"sb-eff-{m}" + (f"-{cur_model}" if m == "Gemini" else "")  # Gemini's levels depend on the family
+        c1, c2 = st.columns([3, 2])
+        c1.selectbox(f"{MODEL_LABEL[m]} model", opts, opts.index(cur_model) if cur_model in opts else 0,
+                     key=f"sb-model-{m}", on_change=set_model, args=(m,), accept_new_options=m != "Gemini",
+                     help=("Gemini models your Antigravity account offers (`agy models`); the Effort box shows the "
+                           "levels each one has." if m == "Gemini" else "Pick one or type another model name."))
+        c2.selectbox("Effort", effs, effs.index(cur_eff), key=eff_key, on_change=set_effort, args=(m, eff_key),
+                     help=("Antigravity runs this as " + f"`{c['model']}`." if m == "Gemini" else
+                           "Claude: --effort · ChatGPT: reasoning effort (model_reasoning_effort)."))
+    changed = [MODEL_LABEL[m] for m in active if os.getenv(MODEL_VARS[m]) or os.getenv(EFFORT_VARS[m])]
+    if changed:
+        st.caption("✏️ Changed from the preset: " + ", ".join(changed))
 
     st.header("📁 Where files are saved")
     out_dir = st.text_input(
@@ -159,17 +259,54 @@ with tab_src:
     with st.expander("Prompt that will be sent (edit the wording in ✏️ Prompts)"):
         st.code(sourcing_prompt(asset_class, provider_type, target), language="markdown")
 
-    existing1 = [p for p in storage.xlsx_files(folder) if storage.stage_of(p) == 1]
+    # Only the files this run would write count: the chosen models' lists, plus the unified list when it is rebuilt.
+    # Asking only some models (e.g. Gemini, whose list is missing) leaves the other models' lists alone, and the
+    # unified list is then not rebuilt from a partial set: use "Build the unified list" below instead.
+    other_lists = sorted({MODEL_LABEL[storage.model_of(p)] for p in storage.xlsx_files(folder)
+                          if storage.stage_of(p) == 1 and storage.model_of(p) in MODELS and storage.model_of(p) not in active})
+    unified1 = folder / storage.unified_list_name(1, short)
+    existing1 = [folder / storage.sourcing_name(1, m, short) for m in active]
+    existing1 = [p for p in existing1 if p.exists()] + ([unified1] if not other_lists and unified1.exists() else [])
     overwrite = True
+    if other_lists:
+        st.caption(f"Lists from {', '.join(other_lists)} (not selected in the sidebar) stay as they are. The unified "
+                   "list is not rebuilt by this run: afterwards, select all the models in the sidebar and use "
+                   "🔁 Build the unified list below.")
     if existing1:
-        st.info("Stage 1 files already exist: " + ", ".join(p.name for p in existing1))
+        st.info("This run would replace: " + ", ".join(p.name for p in existing1))
         overwrite = st.checkbox("Overwrite them", False)
 
-    b1, b2 = st.columns(2)
-    run_src = b1.button("🚀 Ask " + " + ".join(MODEL_LABEL[m] for m in active), type="primary",
+    run_src = st.button("🚀 Ask " + " + ".join(MODEL_LABEL[m] for m in active), type="primary",
                         disabled=not overwrite or not active)
-    rebuild = b2.button("🔁 Rebuild unified list from the '1.' files in the folder",
-                        help="Use after editing a model list by hand, or after dropping in a list you got from a chat app.")
+
+    st.markdown("##### 🔁 Build the unified list from files you choose")
+    st.caption("Use this after re-running one model, editing a list by hand, or dropping in a list from a chat app "
+               "(📂 Files tab). Pick one file per model; the newest file for each model is chosen by default.")
+    src_files = [p for p in storage.xlsx_files(folder) if storage.model_of(p) != "Unified"]
+    rebuild, rb_picks = False, {}
+    if not active:
+        st.info("Pick at least one model in the sidebar.")
+    elif not src_files:
+        st.info("No model files in this folder yet.")
+    else:
+        def _when(p):
+            return datetime.fromtimestamp(p.stat().st_mtime).strftime("%d %b %H:%M")
+        rb_cols = st.columns(len(active))
+        for col, m in zip(rb_cols, active):
+            own = sorted([p for p in src_files if storage.model_of(p) == m], key=lambda p: (storage.stage_of(p) != 1, -p.stat().st_mtime))
+            options = own + [p for p in src_files if p not in own]
+            rb_picks[m] = col.selectbox(f"{MODEL_LABEL[m]} list", options, key=f"rb-{m}",
+                                        format_func=lambda p: f"{p.name} · {_when(p)}")
+        unified_now = folder / storage.unified_list_name(1, short)
+        if unified_now.exists():
+            newer = [MODEL_LABEL[m] for m, p in rb_picks.items() if p.stat().st_mtime > unified_now.stat().st_mtime]
+            msg = f"Current {unified_now.name} was built {_when(unified_now)}."
+            if newer:
+                st.warning(msg + f" The chosen {', '.join(newer)} file(s) are newer, so it is out of date: build it again.")
+            else:
+                st.caption(msg)
+        rebuild = st.button(f"🔁 Build {storage.unified_list_name(1, short)} from these files",
+                            help="Overwrites the unified list. The model files are not changed.")
 
     lists = None
     if run_src:
@@ -177,7 +314,7 @@ with tab_src:
         with st.status("Researching — each model can take 5–20 minutes…", expanded=True) as status:
             with ThreadPoolExecutor(3) as pool:
                 futs = {m: pool.submit(llm.ask_json, m, cfg(m), prompt, SOURCING_USER, web) for m in active}
-                lists = {}
+                lists, failed = {}, {}
                 for m, f in futs.items():
                     try:
                         data, u = f.result()
@@ -185,26 +322,35 @@ with tab_src:
                         lists[m] = to_frame(data)
                         path = folder / storage.sourcing_name(1, m, short)
                         save_list(lists[m], path, f"{m} {short}")
-                        st.write(f"✅ {m}: {len(lists[m])} firms → {path.name} · {u['searches']} searches · "
-                                 f"est. {money(usage.estimate_cost(m, u))}")
+                        st.write(f"✅ {MODEL_LABEL[m]}: {len(lists[m])} firms → {path.name} · "
+                                 f"{usage.run_line(u.get('events') or [])}")
                     except Exception as e:  # noqa: BLE001
-                        st.error(f"{m} failed: {e}")
-            status.update(label="Model lists saved", state="complete")
-        if len(lists) < len(active):
-            st.warning("Not every model returned a list. Re-run, or drop the missing '1.' file into the folder and press Rebuild.")
+                        failed[m] = str(e)
+                        usage.log_failure(usage_log, m, "Sourcing", e)
+                        st.write(f"❌ {MODEL_LABEL[m]} failed")
+            status.update(label="Model lists saved" if not failed else
+                          f"{len(lists)} of {len(active)} model lists saved — {', '.join(MODEL_LABEL[m] for m in failed)} failed",
+                          state="complete" if not failed else "error")
+        for m, err in failed.items():  # outside the status box, so it can't be missed
+            st.error(f"**{MODEL_LABEL[m]} failed:** {err}")
+        if failed:
+            st.warning(f"No new list from {', '.join(MODEL_LABEL[m] for m in failed)}, so the unified list was not rebuilt "
+                       f"(its old '1.' file, if any, is unchanged). Re-run when the problem is fixed, or untick "
+                       f"{', '.join(MODEL_LABEL[m] for m in failed)} in the sidebar and press Rebuild.")
             lists = None
 
     if rebuild:
-        lists = {}
-        for m in active:
-            f = [p for p in storage.xlsx_files(folder) if storage.stage_of(p) == 1 and storage.model_of(p) == m]
-            if f:
-                lists[m] = to_frame(storage.read_sheet(f[-1]).to_dict("records"))
-        if not active or len(lists) < len(active):
-            st.error("Need a '1.' file for each selected model (" + ", ".join(MODEL_LABEL[m] for m in active)
-                     + f"). Found: {', '.join(lists) or 'none'}")
+        if len(set(rb_picks.values())) < len(rb_picks):
+            st.error("The same file is picked for two models. Pick a different file for each model.")
             lists = None
+        else:
+            lists = {m: to_frame(storage.read_sheet(p).to_dict("records")) for m, p in rb_picks.items()}
+            st.caption("Built from: " + " · ".join(f"{MODEL_LABEL[m]}: {p.name}" for m, p in rb_picks.items()))
 
+    if lists and run_src and other_lists:
+        st.info("Saved. The unified list was not rebuilt, because the lists from " + ", ".join(other_lists) +
+                " were not part of this run. Select all the models in the sidebar and use 🔁 Build the unified list.")
+        lists = None
     if lists:
         unified, allc = merge_lists(lists, min_models)
         upath = folder / storage.unified_list_name(1, short)
@@ -323,6 +469,7 @@ with tab_enr:
                     bars[m].progress(done / total, text=f"{m}: {done}/{total} requests")
 
                 log_start = len(usage.load(usage_log))
+                search_start = len(usage.load_searches(usage_log))
                 found, errors = run_tasks(tasks, usage_log, step, workers, progress)
                 checks = {m: {} for m in run_models}
                 out = {m: apply_results(dfs[m], found.get(m, {}), columns, web_e, checks[m]) for m in run_models}
@@ -331,6 +478,11 @@ with tab_enr:
                     st.info("This run: " + ", ".join(
                         f"{MODEL_LABEL[r.provider]} {int(r.calls)} calls, {int(r.searches)} searches"
                         for r in usage.summary(spent).itertuples()) + " · billed to your subscriptions, not per token")
+                new_s = usage.load_searches(usage_log).iloc[search_start:]
+                for m in run_models:
+                    ev = new_s[new_s["provider"] == m].to_dict("records") if not new_s.empty else []
+                    if ev:
+                        st.caption(f"{MODEL_LABEL[m]} web activity: {usage.run_line(ev)} (details in 📈 Usage → Search log)")
                 for m, df in out.items():
                     p = folder / storage.enriched_name(n, m, short, label)
                     save_frame(df, p, f"{m} {short}")
@@ -343,6 +495,9 @@ with tab_enr:
                     if c.get("unsourced_dropped"):
                         st.info(f"{MODEL_LABEL[m]}: {c['unsourced_dropped']} value(s) came back without a source URL "
                                 "and were discarded (left blank).")
+                    if c.get("offices_no_country"):
+                        st.warning(f"{MODEL_LABEL[m]}: {c['offices_no_country']} row(s) list an office without its "
+                                   "country in Office Locations. Review them, or research Office Locations again.")
                 if errors:
                     st.warning(f"{len(errors)} request(s) failed — those rows are blank. "
                                "Delete the new files and press the button again to retry only those.")
@@ -402,7 +557,7 @@ with tab_uni:
 
 # ------------------------------------------------------------------ 4. MERGE
 with tab_merge:
-    st.subheader("Step 4 — merge the Matched firms into one row each (after Verification)")
+    st.subheader("Step 4 — merge the Matched firms into one row each (after Verification, or without it)")
     st.caption("Flow: Status + Location filled files → ③ Unify → ② Verification on the **Matched** rows → ④ Merge. "
                "Only matched values are used: a column gets a value when **every model gives the same one**, "
                "otherwise it stays blank · **Service Lines** = the longest answer · **Office Locations** = offices "
@@ -427,7 +582,7 @@ with tab_merge:
                     own = [p for p in files if storage.model_of(p) == m]
                     ver = [p for p in own if "verif" in p.name.lower()]
                     st.session_state[f"mg-{m}"] = (ver or own or files)[-1].name
-                picks_m[m] = folder / col.selectbox(f"{MODEL_LABEL[m]} verified file", names, key=f"mg-{m}")
+                picks_m[m] = folder / col.selectbox(f"{MODEL_LABEL[m]} file", names, key=f"mg-{m}")
             matched = merging.from_model_files({m: storage.read_sheet(p) for m, p in picks_m.items()})
             st.caption(f"{matched['Company Name'].str.casefold().nunique() if len(matched) else 0} companies "
                        "appear in every selected file and will be merged.")
@@ -450,13 +605,22 @@ with tab_merge:
                          hide_index=True)
         not_verified = [MODEL_LABEL.get(m, m) for m, v in ver.items() if v["with_decision"] == 0]
         partial = [MODEL_LABEL.get(m, m) for m, v in ver.items() if 0 < v["with_decision"] < v["rows"]]
+        skip_ver = False
+        if not matched.empty and not_verified:
+            skip_ver = st.checkbox("Merge without a verification decision (Decision columns stay empty)",
+                                   value=False, key="merge-noverify",
+                                   help="Use this to merge before ② Verification has run. Each model's Decision "
+                                        "column is kept but left blank where that model has no Decision.")
         if matched.empty:
             st.error("No matched values: there is nothing to merge. Check ③ Unify (you can edit files in "
                      "👀 View files and re-run it so more firms match).")
-        elif not_verified:
+        elif not_verified and not skip_ver:
             st.error("Not verified yet: " + ", ".join(not_verified) + ". Run ② Enrich → 'Verification (Decision)' "
-                     "starting from the Matched rows, then come back.")
+                     "starting from the Matched rows, then come back, or tick 'Merge without a verification "
+                     "decision' above.")
         else:
+            if not_verified:
+                st.info("No Decision yet from " + ", ".join(not_verified) + ": their Decision column stays empty.")
             if partial:
                 st.warning("Some rows have no Decision yet (" + ", ".join(partial) + "). They'll be merged with a "
                            "blank Decision; re-run Verification on those rows to fill them.")
@@ -708,11 +872,40 @@ with tab_cost:
             st.caption(f"For reference, Claude Code says Claude's share would have cost {money(api_eq)} on the pay-per-token API.")
         st.dataframe(summ, hide_index=True, width="stretch")
 
+    st.markdown("#### 🔎 Search log")
+    st.caption("Every web search and page open the models reported, and whether it worked. "
+               "Search = a query that returned results; open page = a page the model fetched (failed = an HTTP error "
+               "such as 404, or nothing came back); request failed = the whole request failed (e.g. a plan limit). "
+               "Recorded from 14 Dec 2026 onwards.")
+    s_df = usage.load_searches(usage_log)
+    if s_df.empty:
+        st.info("No searches logged for this segment yet.")
+    else:
+        st.dataframe(usage.search_summary(s_df), hide_index=True, width="stretch")
+        f1, f2, f3 = st.columns(3)
+        prov = f1.multiselect("Model", sorted(s_df["provider"].unique()), key="sl-prov",
+                              format_func=lambda m: MODEL_LABEL.get(m, m))
+        steps_l = f2.multiselect("Step", list(dict.fromkeys(s_df["step"])), key="sl-step")
+        only_bad = f3.checkbox("Only failures", False, key="sl-bad")
+        view = s_df
+        if prov:
+            view = view[view["provider"].isin(prov)]
+        if steps_l:
+            view = view[view["step"].isin(steps_l)]
+        if only_bad:
+            view = view[~view["ok"].astype(bool)]
+        view = view.assign(result=view["ok"].map({True: "✅ ok", False: "❌ failed"}))
+        st.dataframe(view[["time", "provider", "step", "action", "target", "result", "detail", "call"]].iloc[::-1],
+                     hide_index=True, width="stretch", height=420,
+                     column_config={"target": st.column_config.TextColumn("query / page", width="large")})
+        st.download_button("⬇ Download search log (CSV)", view.drop(columns="result").to_csv(index=False).encode(),
+                           f"search log {asset_class} {provider_type}.csv", "text/csv", key="sl-dl")
+
 # ------------------------------------------------------------------ PROMPTS
 with tab_prompts:
     st.subheader("Edit prompts, definitions and the source list")
     st.caption("Placeholders filled in automatically: {asset_class}, {provider_type}, {provider_definition}, "
-               "{service_line_examples}, {asset_class_strategies}, {sources}, {target}, {column_definitions}. "
+               "{service_line_examples}, {asset_class_strategies}, {private_capital}, {sources}, {target}, {column_definitions}. "
                "The app adds the rows and the required JSON output format at the end of each prompt.")
     files = {
         "Sourcing (step 1)": "sourcing.md",
@@ -756,11 +949,8 @@ with tab_set:
             if not stat["installed"]:
                 st.code(install, language="bash")
             st.caption(f"Sign in once in Terminal: `{login}` — {how}")
-        mid = c2.text_input("Model override (blank = use the profile's)", os.getenv(MODEL_VARS[m], ""),
-                            placeholder=profile()[m]["model"] or "tool default", key=f"m-{m}",
-                            help="Known names: " + ", ".join(llm.list_models(m)))
-        if mid != os.getenv(MODEL_VARS[m], ""):
-            save_env(MODEL_VARS[m], mid.strip())
+        c2.caption(f"Model: `{cfg(m)['model'] or 'tool default'}` · effort: `{effort_of(m)}` "
+                   "(set in the sidebar)")
         if c3.button("Test", key=f"t-{m}", disabled=not stat["installed"]):
             with st.spinner(f"Asking {name}…"):
                 try:

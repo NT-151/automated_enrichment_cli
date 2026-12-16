@@ -52,6 +52,7 @@ Logo url | Headquarters | Source | Source URL | Source Date | Confidence | Verif
 `HEADER_LIBRARY` in `config.py` holds the format rule for each column that is sent to the models. For example:
 
 - multi-value fields use the pipe separator `a | b`;
+- Office Locations is `City, Country | City, Country`, the country as its full name in the hierarchy list's spelling. `enrich.tidy_offices()` maps codes and aliases (US, UK) to the list's names, sorts by city and counts offices with no country; the ② tab warns about those rows;
 - Headquarters is the full HQ address with commas, ending in the two-letter country code, e.g. `1 Oakcroft Road, Surbiton, England KT9 1BD, GB`. The **Address** column was removed in December 2026; `REMOVED_COLUMNS` in config drops it from older files when they are read;
 - Decision is exactly `True`, `False` or `Unsure`;
 - Confidence is `High`, `Medium` or `Low`.
@@ -79,7 +80,7 @@ cd <project> && ./run.sh   # creates .venv on first run, then: streamlit run app
 - The `.env` file holds settings and is gitignored. **Never print or commit its values.** When showing it, redact them, e.g. `sed -E 's/=.*/=<hidden>/' .env`. Possible keys:
   - `OUTPUT_DIR`: where segment folders go. The default is `<project>/output`.
   - `COST_PROFILE`: the selected profile.
-  - `MODEL_CLAUDE`, `MODEL_CHAT`, `MODEL_GEMINI`: optional model overrides.
+  - `MODEL_CLAUDE`, `MODEL_CHAT`, `MODEL_GEMINI` and `EFFORT_CLAUDE`, `EFFORT_CHAT`, `EFFORT_GEMINI`: per-model choices from the sidebar, on top of the preset.
   - API edition only: the API keys.
 
 ### SharePoint
@@ -165,6 +166,7 @@ Prompts are Markdown files with `{placeholders}`. `config.render()` replaces onl
 - `{provider_definition}`
 - `{service_line_examples}`
 - `{asset_class_strategies}`
+- `{private_capital}`: every asset class with its strategies, used by `verification.md`, which checks Private Capital as a whole rather than one asset class
 - `{sources}`
 - `{target}`
 - `{provider_types}`
@@ -181,7 +183,7 @@ Prompts are Markdown files with `{placeholders}`. `config.render()` replaces onl
 |---|---|
 | 🎯 **Segment** | Asset class and provider type dropdowns, plus the short name used in file names |
 | 🤖 **Models** | Choose which of Claude, Gemini and ChatGPT take part. Every step works with any subset; Unify needs at least 2 |
-| **Profile** | "💰 Cost profile" in the API edition, "⚡ Usage profile" in the CLI edition. Choices: *Economy (cheapest)* (the default), *Balanced* or *Best quality*. Saved as `COST_PROFILE` |
+| **Profile** | "💰 Cost profile" in the API edition, "⚡ Usage profile" in the CLI edition. A **Preset** (*Economy (cheapest)*, the default, *Balanced* or *Best quality*, saved as `COST_PROFILE`), then one **model** and one **Effort** dropdown per active model. The model box also accepts a typed name. Changes are saved as `MODEL_<LABEL>` and `EFFORT_<LABEL>` in `.env` (only when they differ from the preset; `(model default)` sends no effort setting). Picking a preset clears them. `app.cfg(m)` applies them on top of the preset; `EFFORT_KEY` maps the effort to each provider's setting (Claude `effort`, Chat `reasoning`, Gemini `thinking_level` in the API edition and `effort` → `agy --effort` in the CLI edition) |
 | 📁 **Output folder** | Saved as `OUTPUT_DIR`. Shows synced CloudStorage folders and has an "Open in Finder" button |
 
 ### Tabs
@@ -189,8 +191,9 @@ Prompts are Markdown files with `{placeholders}`. `config.render()` replaces onl
 1. **① Source lists**
    - Asks every active model in parallel for firms, with web search on.
    - Saves `1. <Model> <short> Sourcing.xlsx` for each model, then `1. Unified <short> List.xlsx`.
+   - "Overwrite them" is asked only when a file this run would write already exists. If other models (not selected in the sidebar) already have stage-1 lists, they are left alone and the unified list is **not** rebuilt from the partial run; the user selects all models and uses 🔁 Build instead.
    - "Unified list keeps firms named by" sets how many models must agree.
-   - "Rebuild unified list" re-merges the `1.` files that are already in the folder, e.g. after hand edits.
+   - **🔁 Build the unified list from files you choose** has one file picker per active model. Each defaults to that model's newest stage-1 file, but any non-Unified file in the folder can be picked. It warns when the current unified list is older than the chosen files, and it rewrites `1. Unified <short> List.xlsx` without changing the model files. Use it after re-running one model, after hand edits, or after dropping in a list.
 2. **② Enrich & verify**
    - Pick one input file per model; the defaults are the latest stage files.
    - Pick a research step (`STEPS` in config): Status & Service Lines, Location, Profile, Verification (Decision), or Custom columns. Custom columns take free-text definitions.
@@ -216,8 +219,8 @@ Prompts are Markdown files with `{placeholders}`. `config.render()` replaces onl
    - CLI edition: no dollars. Claude Code reports an "API-equivalent" cost, which is shown for reference only.
 8. **✏️ Prompts:** edits every file in `prompts/` in place.
 9. **⚙ Settings**
-   - API edition: API keys, model override, Test button, and listing the models available to the key.
-   - CLI edition: whether each tool is installed, install and sign-in commands, model override, and a Test button.
+   - API edition: API keys, the model and effort in use (chosen in the sidebar), Test button, and listing the models available to the key.
+   - CLI edition: whether each tool is installed, install and sign-in commands, the model and effort in use (chosen in the sidebar), and a Test button.
    - Both editions: the profile table and the column-format table.
 
 ---
@@ -270,7 +273,7 @@ merge_usage(a, b); list_models(label)
 ```
 
 - `label` is one of `Claude`, `Gemini` or `Chat`.
-- `cfg` is the per-provider dict from the active profile, e.g. `{"model": ..., "effort": ...}`. The model override in `.env` replaces `cfg["model"]`; `app.cfg(m)` does this.
+- `cfg` is the per-provider dict from the active profile, e.g. `{"model": ..., "effort": ...}`. The sidebar's per-model model and effort (`MODEL_*`, `EFFORT_*` in `.env`) replace the preset's values; `app.cfg(m)` does this.
 - `_no_retry()` stops retries straight away on errors that won't fix themselves: authentication, credit, quota, billing, limits, and not found.
 
 ### `unify.py` and `pivot.py` (the unified workbook)
@@ -278,7 +281,7 @@ merge_usage(a, b); list_models(label)
 `unify(frames, out_path, match_cols, ignore_case_spaces=False, pivots=True, models=None)`:
 
 - **Input:** every frame is forced to the 21 template columns plus any extras, with geography applied (`_full`).
-- **Match key:** the values of `match_cols`. Only `strip()` is applied unless loose matching is on. **If any key column is empty, the row is incomplete** and goes to Non-Matched. If the same key appears more than once within one model, it is flagged as a duplicate.
+- **Match key:** the values of `match_cols`. Only `strip()` is applied unless loose matching is on. **A key column that every model left blank counts as agreeing** (e.g. no Website for an inactive firm): the firm goes to Matched with the Review Flag "Blank in every model: Website". A blank in only some models is an incomplete key and goes to Non-Matched. A row with a blank Company Name, or with every key column blank, has no key and goes to Non-Matched. If the same key appears more than once within one model, it is flagged as a duplicate.
 - **Sheets, in this order:**
   1. One raw sheet per model: `Claude`, `Gemini`, `Chat`.
   2. **Matched:** keys found in every model, laid out **row-wise**, matching the user's Excel screenshot:
@@ -317,7 +320,7 @@ merge_usage(a, b); list_models(label)
 **Guards:**
 
 - No matched rows means nothing to merge, and the tab says so.
-- `verification_status()` counts each model's Decision values. Merge is blocked if any model has none. Partly verified models only produce a warning.
+- `verification_status()` counts each model's Decision values. Merge is blocked if any model has none, unless **Merge without a verification decision** is ticked; then that model's `<Model> Decision` column stays empty. Partly verified models only produce a warning.
 
 **Rules: one row per company, grouped by Company Name, ignoring case and spaces.**
 
@@ -431,8 +434,8 @@ The user wanted to avoid per-token API bills. Automating the consumer websites (
 
 | Label | Tool | Invocation (built in `llm.py`) | Sign-in |
 |---|---|---|---|
-| Claude | Claude Code | `claude -p --output-format json --no-session-persistence --strict-mcp-config --setting-sources "" --system-prompt <system> --tools WebSearch,WebFetch --allowedTools WebSearch,WebFetch [--model] [--effort]`; the rows are sent on stdin | `claude` → `/login` with a Pro or Max account |
-| Chat | Codex CLI | `codex [--search] exec --skip-git-repo-check --ephemeral --sandbox read-only --json -o <tmpfile> [-m] [-c model_reasoning_effort=..] -`; the system prompt, `---` and the rows are sent on stdin | `codex login` → Sign in with ChatGPT |
+| Claude | Claude Code | `claude -p --output-format stream-json --verbose --no-session-persistence --strict-mcp-config --setting-sources "" --system-prompt <system> --tools WebSearch,WebFetch --allowedTools WebSearch,WebFetch [--model] [--effort]`; the rows are sent on stdin | `claude` → `/login` with a Pro or Max account |
+| Chat | Codex CLI | `codex [--search] exec --skip-git-repo-check --ignore-user-config --ephemeral --sandbox read-only --json -o <tmpfile> [-m] [-c model_reasoning_effort=..] -`; the system prompt, `---` and the rows are sent on stdin | `codex login` → Sign in with ChatGPT |
 | Gemini | **Antigravity CLI (`agy`)**, not the Gemini CLI, at the user's request | `agy -p <system + rows> --output-format stream-json --disable-slash-commands --print-timeout 20m --settings <json> [--model] [--effort]` | `agy login`; check with `agy login --status` |
 
 ### Rules in `llm.py`
@@ -449,8 +452,10 @@ The user wanted to avoid per-token API bills. Automating the consumer websites (
     - `unsandboxed(...)` is **not** a valid rule; `agy` warns about it.
     - In headless mode, actions that aren't allowed are skipped, never prompted.
 - **No search limit** (the user's choice, December 2026): `_search_note()` returns nothing. The profiles have no `searches_per_row` or `sourcing_searches`, and `plan_tasks` gets `searches_per_row=None`. Quality is enforced by the source-URL rule and the low-search flag in `enrich.py` instead.
+- **Codex ignores the user's own `~/.codex/config.toml`** (`--ignore-user-config`). Without it, Codex loaded the user's Playwright and Chrome DevTools MCP servers and tried shell `curl` during research. Sign-in still comes from `CODEX_HOME`.
+- **Search log:** each `_ask_*` returns `usage["events"]`, one `{tool, action, target, ok, detail}` per web action. `action` is search, open page, find in page or other tool; a failed page open has e.g. `HTTP 404` in `detail`. `usage.log()` moves the events to `.cache/search_log.jsonl`, tagged with the step and a `call` id shared with the usage line. `usage.log_failure()` adds a `request failed` line when a whole request fails, e.g. on a plan quota. The 📈 Usage tab shows the log with filters and a CSV download. The API edition has no search log yet.
 - **How results are read:**
-  - **Claude Code** JSON gives `result`, `is_error` and `subtype`. `modelUsage` per model gives the token counts and `webSearchRequests`. `total_cost_usd` is kept as `api_equivalent_usd`; the user is not billed it.
+  - **Claude Code** stream-json: `tool_use` blocks give each WebSearch query or WebFetch URL; the matching `tool_result` has `tool_use_result` (`code` for fetches, `results` for searches). The final `result` event gives `result`, `is_error` and `subtype`. `modelUsage` per model gives the token counts and `webSearchRequests`. `total_cost_usd` is kept as `api_equivalent_usd`; the user is not billed it.
   - **Codex** writes JSONL events. `turn.completed.usage` gives `input_tokens`, `cached_input_tokens`, `output_tokens` and `reasoning_output_tokens`. Searches are counted from `item.completed` events whose type contains "search". The answer is read from the `-o` file.
   - **Antigravity** writes stream-json with these events:
     - `init`: lists the tools, including `search_web` and the browser tools.
@@ -459,7 +464,14 @@ The user wanted to avoid per-token API bills. Automating the consumer websites (
   - `agy` has **no system-prompt flag**, so the instructions are put at the start of the prompt.
 - **Model names:**
   - Claude Code takes aliases: `haiku`, `sonnet`, `opus`.
-  - The user's Antigravity account offers **only `gemini-4-hydrogen-{low,medium,high,xhigh}`** (`agy models`). Other model names exit with status ERROR.
+  - Antigravity puts the effort level in the model name. The user's account offers (`agy models`, December 2026):
+    - `gemini-4-neon-{low,medium,high,xhigh}`
+    - `gemini-4-hydrogen-{low,medium,high,xhigh}`
+    - `gemini-4-carbon-{low,medium,high}`
+    - `gemini-pro-orchestrator`, `-neon`, `-argon` (no level)
+    - also Claude Opus/Sonnet 5.5 variants, which are not offered in the Gemini slot.
+
+    Unknown model names exit with status ERROR. `llm.agy_models()` reads the list live (with a fixed fallback), `llm.split_level()` splits `gemini-4-neon-high` into family and level, and `llm.gemini_families()` groups them. In the sidebar the Gemini **model** box lists the families and the **Effort** box only that family's levels; `app.gemini_choice()` joins them back into the model name (a level the family lacks falls back to the nearest one), and no `--effort` flag is sent.
 - **`tool_status(label)`** finds the executable (also looking in `~/.local/bin`) and reports its version. The Settings tab uses it.
 
 ### Profiles
@@ -528,7 +540,7 @@ diff -r -x .venv -x __pycache__ -x .env -x output -x .cli_workdir \
 1. **All 21 template columns, in order,** on every firm sheet in every file: model lists, the Unified List, All Candidates, stage files, the per-model sheets and blocks in Unify, and Combined Data. Extra columns go after them. Summary sheets (Pivot, Field Match Data) are exempt.
 2. **Region and Sub-region come only from `geographic_hierarchy.md`.** Never ask a model for them. Countries not in the list leave both blank.
 3. **File names keep the `N. <Model> <short> ... .xlsx` pattern**, so stage and model detection keeps working.
-4. **Matching in Unify is exact by default** (strip only). Rows with an incomplete key go to Non-Matched. For every model, row counts must equal Matched plus Non-Matched.
+4. **Matching in Unify is exact by default** (strip only). A key column blank in every model counts as agreeing (flagged for review); a blank in only some models, or a blank Company Name, goes to Non-Matched. For every model, row counts must equal Matched plus Non-Matched.
 5. **The Pivot sheet must contain real PivotTables** that open in Excel with no repair prompt.
 6. **The system prompt stays static per step.** Anything that changes from batch to batch goes in the user message, or caching breaks.
 7. **Never lose paid work:** keep the disk cache, keep per-task error isolation, and keep the rule that an empty answer never overwrites a filled cell.

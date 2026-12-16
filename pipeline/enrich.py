@@ -197,8 +197,32 @@ def run_tasks(tasks: list[Task], usage_log: Path, step: str, workers_per_model: 
                     collect(t, fut.result())
                 except Exception as e:  # noqa: BLE001
                     errors.append(f"{t.label}, sheet rows {t.ids[0] + 2}-{t.ids[-1] + 2}: {e}")
+                    usage.log_failure(usage_log, t.label, step, e)
                 tick(t)
     return results, errors
+
+
+def _country_name(text: str) -> str | None:
+    hit = geo.lookup(text)
+    return hit[0] if hit else None
+
+
+def tidy_offices(value: str) -> tuple[str, int]:
+    """Office Locations as 'City, Country | City, Country', sorted by city, country in the hierarchy list's
+    spelling (codes and aliases such as 'US' or 'UK' become full names). Returns (value, offices with no country)."""
+    out, missing = [], 0
+    for part in (p.strip() for p in str(value).split("|")):
+        if not part:
+            continue
+        if "," in part:
+            city, country = (x.strip() for x in part.rsplit(",", 1))
+            part = f"{city}, {_country_name(country) or country}" if city and country else part
+            missing += not (city and country)
+        else:
+            missing += 1
+        out.append(part)
+    out = list({" ".join(x.split()).casefold(): x for x in reversed(out)}.values())  # one per office, first spelling wins
+    return " | ".join(sorted(out, key=str.casefold)), missing
 
 
 def apply_results(df: pd.DataFrame, found: dict[int, dict], columns: dict[str, str],
@@ -207,7 +231,7 @@ def apply_results(df: pd.DataFrame, found: dict[int, dict], columns: dict[str, s
     With require_sources, a value is kept only if the model gave a web URL for it ("<column> Source URL")."""
     df = df.copy()
     sourced = set(needs_source(columns)) if require_sources else set()
-    dropped = 0
+    dropped = no_country = 0
     for c in columns:
         if c not in df.columns:
             df[c] = ""
@@ -224,6 +248,9 @@ def apply_results(df: pd.DataFrame, found: dict[int, dict], columns: dict[str, s
                     df.at[i, source_col(c)] = url
             if "|" in v and "://" not in v:
                 v = re.sub(r"\s*\|\s*", " | ", v)  # same "a | b" spacing from every model
+            if v and c == "Office Locations":
+                v, miss = tidy_offices(v)
+                no_country += bool(miss)
             if v and i in df.index:
                 df.at[i, c] = v
     flagged = {i: o["_search_check"] for i, o in found.items() if "_search_check" in o and i in df.index}
@@ -235,6 +262,7 @@ def apply_results(df: pd.DataFrame, found: dict[int, dict], columns: dict[str, s
             df.at[i, check_col] = note
     if stats is not None:
         stats["unsourced_dropped"] = stats.get("unsourced_dropped", 0) + dropped
+        stats["offices_no_country"] = stats.get("offices_no_country", 0) + no_country
         stats["low_search_rows"] = stats.get("low_search_rows", 0) + sum(bool(n) for n in flagged.values())
     return df
 

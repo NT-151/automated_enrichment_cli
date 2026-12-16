@@ -79,7 +79,10 @@ HEADER_LIBRARY = {
                 "(not the two-letter code) exactly as one of: {countries}. If it is not in that list, give its English short name."),
     "Description": "One or two factual sentences describing what the firm does for private capital clients.",
     "Service Lines": "Functions the firm performs, separated by a pipe (|).",
-    "Office Locations": "Office cities in alphabetical order, separated by a pipe (|), e.g. 'Hong Kong | London | New York'.",
+    "Office Locations": ("Every office as 'City, Country': the city, a comma, then the country's full English name "
+                         "(the same spelling as the Country column, never a two-letter code). A city on its own is not "
+                         "allowed: always include the country. Sorted alphabetically by city and separated by a pipe (|), "
+                         "e.g. 'Hong Kong, Hong Kong | London, United Kingdom | New York, United States'."),
     "Funds Serviced": "Names of private funds or fund managers the firm is publicly documented as serving, separated by a pipe (|).",
     "Employee count": "Approximate total number of employees as a plain integer.",
     "Logo url": "Direct URL of the firm's logo image (from its own website).",
@@ -133,6 +136,8 @@ def context(asset_class: str, provider_type: str, target: int = 100) -> dict[str
         "provider_definition": p["definition"],
         "service_line_examples": p["service_lines"],
         "asset_class_strategies": d["asset_classes"][asset_class]["strategies"],
+        # every asset class with its strategies (used by the verification prompt, which is asset-class neutral)
+        "private_capital": "\n".join(f"- {a}: {v['strategies']}" for a, v in d["asset_classes"].items()),
         "sources": read_prompt("sources.md").strip(),
         "provider_types": ", ".join(d["provider_types"]),
         "target": str(target),

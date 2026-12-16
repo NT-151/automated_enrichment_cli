@@ -67,9 +67,15 @@ def unify(frames: dict[str, pd.DataFrame], out_path: Path, match_cols: list[str]
     norm = make_norm(ignore_case_spaces)
 
     # ---------------------------------------------------------- keys & lines
+    name_pos = match_cols.index("Company Name") if "Company Name" in match_cols else None
+
     def key_of(row):
+        """The match key. Blanks are part of it: a column every model left blank counts as agreeing.
+        No key (None) when the company name, or every key column, is blank."""
         vals = tuple(norm(row.get(c, "")) for c in match_cols)
-        return vals if all(vals) else None
+        if not any(vals) or (name_pos is not None and not vals[name_pos]):
+            return None
+        return vals
 
     by_key: dict[tuple, dict[str, list[int]]] = {}
     incomplete: list[tuple[str, int]] = []
@@ -89,7 +95,11 @@ def unify(frames: dict[str, pd.DataFrame], out_path: Path, match_cols: list[str]
         present = [m for m in models if idx[m]]
         is_match = len(present) == n_models
         dups = [f"{m}×{len(idx[m])}" for m in models if len(idx[m]) > 1]
-        flag = ("Duplicate key: " + ", ".join(dups)) if dups else ""
+        blanks = [c for c, v in zip(match_cols, k) if not v]
+        notes = (["Duplicate key: " + ", ".join(dups)] if dups else []) + (
+            [("Blank in every model: " if is_match else "Incomplete key (blank: ") + ", ".join(blanks)
+             + ("" if is_match else ")")] if blanks else [])
+        flag = "; ".join(notes)
         dup_keys += bool(dups)
         for j in range(max(len(idx[m]) for m in models)):
             line = {m: (idx[m][j] if j < len(idx[m]) else None) for m in models}
